@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotos con precio</title>
+<link rel="icon" href="data:,">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1c1b19; --muted: #6b6860; --line: #e3e0d8;
+    --accent: #0f766e; --accent-ink: #fff; --warn: #b45309; --danger: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #a3a097; --line: #34332e;
+      --accent: #2dd4bf; --accent-ink: #0b1514; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line);
+    padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; }
+  button, .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    padding: 7px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; }
+  textarea { resize: vertical; width: 100%; }
+  #status { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main { padding: 16px; max-width: 1300px; margin: 0 auto; }
+  details.settings { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+  details.settings summary { cursor: pointer; font-weight: 600; }
+  .grid-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 18px; margin-top: 10px; }
+  .grid-settings label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  .grid-settings label.inline { flex-direction: row; align-items: center; gap: 6px; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 60px 16px; }
+  .projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .project { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; gap: 10px; }
+  .project img, .project .ph { width: 76px; height: 76px; object-fit: cover; border-radius: 8px; flex: 0 0 auto; background: var(--line); }
+  .project .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .project .info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project .actions button { font-size: 12px; padding: 4px 8px; }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .item.sold { opacity: .6; }
+  .item .preview { background: #000; display: flex; justify-content: center; }
+  .item .preview canvas { max-width: 100%; max-height: 420px; display: block; }
+  .item .body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row > input.name { flex: 1 1 160px; font-weight: 600; }
+  .row > input.price { width: 130px; font-weight: 700; }
+  .sugg { font-size: 12px; color: var(--warn); cursor: pointer; text-decoration: underline dotted; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px 6px; }
+  .item .preview { position: relative; }
+  .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 56px; border: 0; border-radius: 8px;
+    background: rgba(0,0,0,.45); color: #fff; font-size: 30px; line-height: 1; padding: 0; opacity: .75; }
+  .nav:hover { opacity: 1; background: rgba(0,0,0,.65); }
+  .nav.prev { left: 8px; } .nav.next { right: 8px; }
+  .counter { position: absolute; bottom: 8px; right: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px;
+    padding: 2px 8px; border-radius: 10px; pointer-events: none; }
+  .thumb { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .thumb img { width: 100%; aspect-ratio: 1; height: auto; object-fit: cover; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+  .thumb img.active, .thumb canvas.active { border-color: var(--accent); }
+  .thumb canvas.collage-thumb { width: 100%; aspect-ratio: 1; height: auto; object-fit: cover; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+  .thumb select { font-size: 11px; padding: 2px; width: 100%; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .actions button { font-size: 13px; padding: 5px 9px; }
+  .badge-num { font-size: 12px; color: var(--muted); }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  @media (max-width: 500px) { .items { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏷️ Fotos con precio</h1>
+  <button id="btnProjects">📂 Proyectos</button>
+  <button id="btnOpen" class="primary">📁 Abrir carpeta</button>
+  <input id="folder" type="file" webkitdirectory multiple accept="image/*" hidden>
+  <button id="btnIdentify" disabled>✨ Identificar</button>
+  <button id="btnZip" disabled>⬇️ ZIP</button>
+  <button id="btnCollages" disabled title="Un ZIP con una imagen por artículo: el collage, o la foto si tiene una sola">🧩 Descargar collages</button>
+  <button id="btnSaveDir" disabled title="Chrome/Edge: escribe las fotos en una carpeta que elijas">💾 Guardar en carpeta</button>
+  <button id="btnCopyList" disabled>📋 Copiar lista</button>
+  <span id="status"></span>
+</header>
+
+<main>
+  <details class="settings">
+    <summary>⚙️ Ajustes (estilo de la etiqueta e identificación automática)</summary>
+    <div class="grid-settings">
+      <label>Moneda
+        <select id="sCurrency">
+          <option value="CLP|es-CL">CLP ($12.990)</option>
+          <option value="USD|en-US">USD ($12.99)</option>
+          <option value="EUR|es-ES">EUR (12,99 €)</option>
+          <option value="MXN|es-MX">MXN</option>
+          <option value="ARS|es-AR">ARS</option>
+          <option value="COP|es-CO">COP</option>
+          <option value="PEN|es-PE">PEN</option>
+        </select>
+      </label>
+      <label>Posición del precio
+        <select id="sPos">
+          <option value="tr">Arriba derecha</option><option value="tl">Arriba izquierda</option>
+          <option value="br">Abajo derecha</option><option value="bl">Abajo izquierda</option>
+        </select>
+      </label>
+      <label>Color de la etiqueta <input id="sColor" type="color" value="#e11d48"></label>
+      <label>Tamaño del precio <input id="sSize" type="range" min="5" max="16" value="9"></label>
+      <label class="inline"><input id="sShowName" type="checkbox" checked> Mostrar nombre en la foto</label>
+      <label class="inline"><input id="sPriceAll" type="checkbox" checked> Precio en todas las fotos del artículo</label>
+      <label>Al exportar
+        <select id="sExport">
+          <option value="both">Collage + fotos individuales</option>
+          <option value="collage">Solo collage (1 imagen por artículo)</option>
+          <option value="photos">Solo fotos individuales</option>
+        </select>
+      </label>
+      <label>Texto al pie (opcional) <input id="sFooter" placeholder="Retiro en Ñuñoa · Escribir al +56 9…"></label>
+      <label>Identificar con
+        <select id="sProvider">
+          <option value="claude-cli">Claude Code local (claude -p)</option>
+          <option value="codex-cli">Codex local (codex exec)</option>
+          <option value="anthropic">Anthropic API key</option>
+          <option value="openai">OpenAI API key</option>
+        </select>
+        <span class="hint" id="providerHint"></span>
+      </label>
+      <label>API key (solo para API; queda en este navegador)
+        <input id="sKey" type="password" placeholder="sk-ant-… o sk-…" autocomplete="off">
+      </label>
+      <label>Modelo (vacío = por defecto)
+        <input id="sModel" list="modelList" placeholder="por defecto">
+        <datalist id="modelList">
+          <option value="claude-opus-5-5"><option value="claude-sonnet-5-5"><option value="claude-haiku-5-5">
+          <option value="gpt-5"><option value="gpt-5-mini">
+        </datalist>
+      </label>
+      <label class="inline"><input id="sUseSuggested" type="checkbox"> Rellenar precio con el sugerido por la IA</label>
+    </div>
+    <p class="hint">Las opciones locales (claude / codex) requieren abrir la app con <code>node server.mjs</code>. Con API key también funciona abriendo index.html directamente.</p>
+  </details>
+
+  <div id="items" class="items"></div>
+  <section id="projects">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0;font-size:18px">Proyectos guardados</h2>
+      <div class="row">
+        <button id="btnNewProject" class="primary">📁 Abrir carpeta nueva</button>
+        <label class="btn">⬆️ Importar respaldo<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+    <div id="projectList" class="projects"></div>
+    <div id="empty" class="empty">Aún no hay proyectos. Abre una carpeta con fotos para comenzar.<br>
+      Agrupa las fotos por artículo, ponles nombre y precio, y exporta las fotos con el precio impreso.<br>
+      El progreso se guarda solo en este navegador.</div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script type="module">
+// ---------- estado ----------
+const $ = s => document.querySelector(s);
+const state = { folder: '', photos: [], items: [], activePhoto: {}, handle: null, thumb: null, expect: null };
+let nextItemId = 1;
+const SETTINGS_KEY = 'fv:settings';
+const settingsFields = ['sCurrency','sPos','sColor','sSize','sShowName','sPriceAll','sExport','sFooter','sProvider','sKey','sModel','sUseSuggested'];
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+function loadSettings() {
+  const s = store.get(SETTINGS_KEY) || {};
+  for (const id of settingsFields) {
+    const el = $('#' + id); if (!(id in s)) continue;
+    if (el.type === 'checkbox') el.checked = s[id]; else el.value = s[id];
+  }
+}
+function saveSettings() {
+  const s = {};
+  for (const id of settingsFields) { const el = $('#' + id); s[id] = el.type === 'checkbox' ? el.checked : el.value; }
+  store.set(SETTINGS_KEY, s);
+}
+const S = () => ({
+  currency: $('#sCurrency').value.split('|')[0], locale: $('#sCurrency').value.split('|')[1],
+  pos: $('#sPos').value, color: $('#sColor').value, size: +$('#sSize').value / 100,
+  showName: $('#sShowName').checked, priceAll: $('#sPriceAll').checked, footer: $('#sFooter').value.trim(),
+  provider: $('#sProvider').value, key: $('#sKey').value.trim(), model: $('#sModel').value.trim(),
+  useSuggested: $('#sUseSuggested').checked,
+});
+
+function fmtPrice(n) {
+  if (n === '' || n == null || isNaN(n)) return '';
+  const { currency, locale } = S();
+  const zeroDec = ['CLP','COP','ARS'].includes(currency);
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: zeroDec ? 0 : 2, minimumFractionDigits: 0 }).format(n);
+}
+function parsePrice(str) {
+  const { currency } = S();
+  let s = String(str).trim(); if (!s) return '';
+  if (['CLP','COP','ARS'].includes(currency)) { s = s.replace(/[^\d]/g, ''); return s ? +s : ''; }
+  s = s.replace(/[^\d.,]/g, '');
+  if (s.includes(',') && (!s.includes('.') || s.lastIndexOf(',') > s.lastIndexOf('.'))) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(/,/g, '');
+  return s ? +s : '';
+}
+
+function toast(msg, ms = 2500) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+function status(msg) { $('#status').textContent = msg || ''; }
+
+// ---------- proyectos ----------
+// localStorage: 'fv:projects' = índice {nombre: meta}; 'fv:folder:<nombre>' = artículos y agrupación (solo texto, nunca imágenes).
+// IndexedDB: el "handle" de la carpeta (Chrome/Edge) para reabrirla con un clic; localStorage no puede guardarlo.
+const PROJECTS_KEY = 'fv:projects';
+const folderKey = (name = state.folder) => 'fv:folder:' + name;
+const projects = () => store.get(PROJECTS_KEY) || {};
+function persist() {
+  if (!state.folder) return;
+  store.set(folderKey(), {
+    items: state.items.map(({ id, name, desc, price, sold, suggested }) => ({ id, name, desc, price, sold, suggested })),
+    assign: Object.fromEntries(state.photos.map(p => [p.id, p.itemId])),
+  });
+  const all = projects();
+  all[state.folder] = {
+    ...(all[state.folder] || {}),
+    updated: Date.now(), photos: state.photos.length, items: state.items.length,
+    priced: state.items.filter(i => i.price !== '').length, sold: state.items.filter(i => i.sold).length,
+    thumb: state.thumb || all[state.folder]?.thumb || null, hasHandle: !!state.handle,
+  };
+  store.set(PROJECTS_KEY, all);
+}
+let persistTimer; const persistSoon = () => { clearTimeout(persistTimer); persistTimer = setTimeout(persist, 300); };
+addEventListener('beforeunload', () => { clearTimeout(persistTimer); persist(); });
+
+const idb = {
+  db: null,
+  async open() {
+    if (this.db) return this.db;
+    this.db = await new Promise((res, rej) => {
+      const r = indexedDB.open('fotos-venta', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('handles');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async op(mode, fn) {
+    try {
+      const db = await this.open();
+      return await new Promise((res, rej) => { const tx = db.transaction('handles', mode); const r = fn(tx.objectStore('handles')); tx.oncomplete = () => res(r?.result); tx.onerror = () => rej(tx.error); });
+    } catch { return undefined; }
+  },
+  get(k) { return this.op('readonly', s => s.get(k)); },
+  set(k, v) { return this.op('readwrite', s => s.put(v, k)); },
+  del(k) { return this.op('readwrite', s => s.delete(k)); },
+};
+
+async function filesFromHandle(dir, prefix = '') {
+  const out = [];
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === 'directory') { if (name !== 'con-precio' && !name.startsWith('.')) out.push(...await filesFromHandle(h, prefix + name + '/')); }
+    else if (/\.(jpe?g|png|webp)$/i.test(name)) out.push(await h.getFile());
+  }
+  return out;
+}
+
+// Abrir carpeta: con File System Access (Chrome/Edge) se recuerda la carpeta; si no, input clásico.
+async function pickFolder() {
+  if (window.showDirectoryPicker) {
+    let dir;
+    try { dir = await window.showDirectoryPicker({ id: 'fotos-venta', mode: 'read' }); } catch { return; }
+    status('Leyendo carpeta…');
+    await loadFiles(await filesFromHandle(dir), dir.name, dir);
+  } else $('#folder').click();
+}
+async function openProject(name) {
+  const handle = await idb.get(name);
+  if (handle) {
+    try {
+      let perm = await handle.queryPermission({ mode: 'read' });
+      if (perm !== 'granted') perm = await handle.requestPermission({ mode: 'read' });
+      if (perm === 'granted') { status('Leyendo carpeta…'); return loadFiles(await filesFromHandle(handle), name, handle); }
+    } catch {}
+  }
+  toast(`Selecciona de nuevo la carpeta "${name}" para recuperar el proyecto`, 4000);
+  state.expect = name;
+  pickFolder();
+}
+function renderProjects() {
+  const all = Object.entries(projects()).sort((a, b) => b[1].updated - a[1].updated);
+  $('#empty').style.display = all.length ? 'none' : '';
+  const list = $('#projectList'); list.innerHTML = '';
+  for (const [name, m] of all) {
+    const el = document.createElement('div'); el.className = 'project';
+    el.innerHTML = `${m.thumb ? `<img src="${m.thumb}" alt="">` : '<div class="ph"></div>'}
+      <div class="info"><b title="${escapeHtml(name)}">${escapeHtml(name)}</b>
+        <span class="hint">${m.items} artículos · ${m.priced} con precio${m.sold ? ` · ${m.sold} vendidos` : ''} · ${m.photos} fotos</span>
+        <span class="hint">Editado ${new Date(m.updated).toLocaleString()}</span>
+        <div class="actions"><button data-a="open" class="primary">Abrir</button><button data-a="backup">Respaldo</button><button data-a="del">Eliminar</button></div>
+      </div>`;
+    el.querySelector('[data-a=open]').onclick = () => openProject(name);
+    el.querySelector('[data-a=backup]').onclick = () => downloadBlob(new Blob([JSON.stringify({ app: 'fotos-venta', version: 1, name, meta: m, data: store.get(folderKey(name)) }, null, 2)], { type: 'application/json' }), `${slug(name)}-proyecto.json`);
+    el.querySelector('[data-a=del]').onclick = async () => {
+      if (!confirm(`¿Eliminar el proyecto "${name}"? Se borran nombres, precios y agrupación guardados (las fotos de la carpeta no se tocan).`)) return;
+      const all2 = projects(); delete all2[name]; store.set(PROJECTS_KEY, all2);
+      localStorage.removeItem(folderKey(name)); await idb.del(name); renderProjects();
+    };
+    list.appendChild(el);
+  }
+}
+function showProjects() {
+  persist();
+  state.folder = ''; state.photos.forEach(p => URL.revokeObjectURL(p.url)); state.photos = []; state.items = []; state.handle = null;
+  ['#btnIdentify','#btnZip','#btnCollages','#btnSaveDir','#btnCopyList'].forEach(s => $(s).disabled = true);
+  status(''); renderAll(); renderProjects();
+}
+$('#btnProjects').onclick = showProjects;
+$('#btnOpen').onclick = $('#btnNewProject').onclick = () => { state.expect = null; pickFolder(); };
+$('#importFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== 'fotos-venta' || !j.name || !j.data?.items) throw new Error('no es un respaldo de esta app');
+    if (projects()[j.name] && !confirm(`Ya existe el proyecto "${j.name}". ¿Reemplazarlo con el respaldo?`)) return;
+    store.set(folderKey(j.name), j.data);
+    const all = projects(); all[j.name] = { ...j.meta, updated: Date.now(), hasHandle: false }; store.set(PROJECTS_KEY, all);
+    renderProjects(); toast(`Proyecto "${j.name}" importado. Ábrelo y elige su carpeta de fotos.`, 4000);
+  } catch (err) { toast('No se pudo importar: ' + err.message, 4000); }
+});
+// Migra datos guardados por versiones anteriores (sin índice de proyectos)
+(function migrate() {
+  const all = projects(); let changed = false;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k?.startsWith('fv:folder:')) continue;
+    const name = k.slice('fv:folder:'.length);
+    if (all[name]) continue;
+    const d = store.get(k); if (!d?.items) continue;
+    all[name] = { updated: Date.now(), photos: Object.keys(d.assign || {}).length, items: d.items.length,
+      priced: d.items.filter(i => i.price !== '').length, sold: d.items.filter(i => i.sold).length, thumb: null, hasHandle: false };
+    changed = true;
+  }
+  if (changed) store.set(PROJECTS_KEY, all);
+})();
+
+async function makeThumb(file) {
+  try {
+    const b = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const s = 120 / Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = 120;
+    c.getContext('2d').drawImage(b, (120 - b.width * s) / 2, (120 - b.height * s) / 2, b.width * s, b.height * s);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch { return null; }
+}
+
+// ---------- carga de carpeta ----------
+$('#folder').addEventListener('change', async e => {
+  const files = [...e.target.files].filter(f => !f.webkitRelativePath.split('/').slice(1, -1).some(d => d === 'con-precio' || d.startsWith('.')));
+  const name = (files[0]?.webkitRelativePath || '').split('/')[0] || 'carpeta';
+  e.target.value = '';
+  await loadFiles(files, name, null);
+});
+
+async function loadFiles(allFiles, folderName, handle) {
+  const files = allFiles.filter(f => /\.(jpe?g|png|webp)$/i.test(f.name));
+  if (!files.length) { status(''); toast('No se encontraron fotos (jpg, png, webp) en esa carpeta'); return; }
+  if (state.expect && state.expect !== folderName && !confirm(`Elegiste "${folderName}", pero el proyecto era "${state.expect}". ¿Abrir "${folderName}" igualmente?`)) { state.expect = null; return; }
+  state.expect = null;
+  persist();
+  state.photos.forEach(p => URL.revokeObjectURL(p.url));
+  state.folder = folderName; state.handle = handle;
+  if (handle) idb.set(folderName, handle);
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  state.thumb = await makeThumb(files[0]);
+  state.photos = files.map(f => ({ id: f.name + '|' + f.size, file: f, url: URL.createObjectURL(f), name: f.name, itemId: null, bmp: null }));
+  const saved = store.get(folderKey());
+  state.items = []; nextItemId = 1; state.activePhoto = {};
+  if (saved) {
+    state.items = saved.items.map(it => ({ ...it }));
+    nextItemId = Math.max(0, ...state.items.map(i => i.id)) + 1;
+    const ids = new Set(state.items.map(i => i.id));
+    for (const p of state.photos) p.itemId = ids.has(saved.assign[p.id]) ? saved.assign[p.id] : null;
+  }
+  for (const p of state.photos) if (p.itemId == null) p.itemId = newItem().id;
+  cleanupItems();
+  ['#btnIdentify','#btnZip','#btnCollages','#btnSaveDir','#btnCopyList'].forEach(s => $(s).disabled = false);
+  if (!window.showDirectoryPicker) $('#btnSaveDir').disabled = true;
+  status(`${state.folder}: ${state.photos.length} fotos${saved ? ' · progreso recuperado' : ''}`);
+  persist();
+  renderAll();
+}
+
+function newItem(fields = {}) {
+  const it = { id: nextItemId++, name: '', desc: '', price: '', sold: false, suggested: null, ...fields };
+  state.items.push(it); return it;
+}
+function cleanupItems() {
+  const used = new Set(state.photos.map(p => p.itemId));
+  state.items = state.items.filter(i => used.has(i.id));
+  const firstIdx = id => state.photos.findIndex(p => p.itemId === id);
+  state.items.sort((a, b) => firstIdx(a.id) - firstIdx(b.id));
+}
+const photosOf = it => state.photos.filter(p => p.itemId === it.id);
+const itemLabel = (it, i) => `#${i + 1}${it.name ? ' ' + it.name.slice(0, 18) : ''}`;
+
+async function bitmap(p) {
+  if (!p.bmp) p.bmp = await createImageBitmap(p.file, { imageOrientation: 'from-image' });
+  return p.bmp;
+}
+
+// ---------- dibujo de la foto con precio ----------
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function wrap(ctx, text, maxW, maxLines) {
+  const words = text.split(/\s+/); const lines = []; let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, '') + '…'; }
+  return lines;
+}
+
+async function drawPhoto(canvas, p, it, maxSide, showPrice = true) {
+  if (p === COLLAGE) return drawCollage(canvas, it, maxSide);
+  const bmp = await bitmap(p);
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const W = Math.round(bmp.width * scale), H = Math.round(bmp.height * scale);
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bmp, 0, 0, W, H);
+  drawOverlay(ctx, W, H, it, showPrice);
+  return canvas;
+}
+
+// ---------- collage: todas las fotos de un artículo en una imagen ----------
+const COLLAGE = { id: '__collage__' };
+function distribute(n, k) { const base = Math.floor(n / k), extra = n % k; return Array.from({ length: k }, (_, i) => base + (i >= k - extra ? 1 : 0)); }
+// Elige la grilla (por filas o por columnas) que menos recorta las fotos.
+function collageLayout(aspects, W, H) {
+  const n = aspects.length; let best = null;
+  for (const mode of ['rows', 'cols']) {
+    for (let k = 1; k <= Math.min(n, 4); k++) {
+      const counts = distribute(n, k); const cells = []; let i = 0;
+      counts.forEach((c, gi) => {
+        for (let j = 0; j < c; j++, i++) {
+          cells.push(mode === 'rows'
+            ? { x: j / c, y: gi / k, w: 1 / c, h: 1 / k }
+            : { x: gi / k, y: j / c, w: 1 / k, h: 1 / c });
+        }
+      });
+      const cost = cells.reduce((s, c, idx) => s + Math.abs(Math.log((c.w * W) / (c.h * H) / aspects[idx])), 0);
+      if (!best || cost < best.cost) best = { cost, cells };
+    }
+  }
+  return best.cells;
+}
+async function drawCollage(canvas, it, maxSide) {
+  const photos = photosOf(it);
+  const bmps = []; for (const p of photos) bmps.push(await bitmap(p));
+  const avgAspect = bmps.reduce((s, b) => s + b.width / b.height, 0) / bmps.length;
+  // lienzo cuadrado o vertical 4:5 (bien para WhatsApp), según las fotos
+  const W = Math.min(maxSide, 1600), H = Math.round(avgAspect < 0.9 && bmps.length <= 2 ? W * 1.25 : W);
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const gap = Math.round(Math.min(W, H) * 0.006);
+  const cells = collageLayout(bmps.map(b => b.width / b.height), W, H);
+  cells.forEach((c, i) => {
+    const b = bmps[i];
+    const x = Math.round(c.x * W) + (c.x > 0 ? gap / 2 : 0), y = Math.round(c.y * H) + (c.y > 0 ? gap / 2 : 0);
+    const x2 = Math.round((c.x + c.w) * W) - (c.x + c.w < 0.999 ? gap / 2 : 0), y2 = Math.round((c.y + c.h) * H) - (c.y + c.h < 0.999 ? gap / 2 : 0);
+    const cw = x2 - x, ch = y2 - y;
+    const s = Math.max(cw / b.width, ch / b.height); // cubrir (recorte centrado)
+    const sw = cw / s, sh = ch / s;
+    ctx.drawImage(b, (b.width - sw) / 2, (b.height - sh) / 2, sw, sh, x, y, cw, ch);
+  });
+  drawOverlay(ctx, W, H, it, true);
+  return canvas;
+}
+
+function drawOverlay(ctx, W, H, it, showPrice) {
+  const st = S();
+  const u = Math.min(W, H);
+  const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+  // banda inferior: nombre + pie
+  const nameText = st.showName ? (it.name || '').trim() : '';
+  const lines = [];
+  if (nameText || st.footer) {
+    const fsName = u * 0.055, fsFoot = u * 0.032, pad = u * 0.035;
+    ctx.font = `700 ${fsName}px ${font}`;
+    const nameLines = nameText ? wrap(ctx, nameText, W - pad * 2, 2) : [];
+    ctx.font = `500 ${fsFoot}px ${font}`;
+    const footLines = st.footer ? wrap(ctx, st.footer, W - pad * 2, 2) : [];
+    const bandH = pad * 2 + nameLines.length * fsName * 1.2 + footLines.length * fsFoot * 1.3 + (nameLines.length && footLines.length ? pad * 0.3 : 0);
+    const g = ctx.createLinearGradient(0, H - bandH * 1.5, 0, H);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.35, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,.8)');
+    ctx.fillStyle = g; ctx.fillRect(0, H - bandH * 1.5, W, bandH * 1.5);
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = u * 0.008;
+    let y = H - bandH + pad;
+    ctx.font = `700 ${fsName}px ${font}`;
+    for (const l of nameLines) { ctx.fillText(l, pad, y); y += fsName * 1.2; }
+    if (nameLines.length && footLines.length) y += pad * 0.3;
+    ctx.font = `500 ${fsFoot}px ${font}`; ctx.fillStyle = 'rgba(255,255,255,.9)';
+    for (const l of footLines) { ctx.fillText(l, pad, y); y += fsFoot * 1.3; }
+    ctx.shadowBlur = 0;
+    lines.push(bandH);
+  }
+
+  // etiqueta de precio
+  const priceTxt = it.sold ? 'VENDIDO' : fmtPrice(it.price);
+  if (showPrice && priceTxt) {
+    const fs = u * st.size, padX = fs * 0.45, padY = fs * 0.28, m = u * 0.035;
+    ctx.font = `800 ${fs}px ${font}`;
+    const tw = ctx.measureText(priceTxt).width;
+    const bw = tw + padX * 2, bh = fs + padY * 2;
+    const bottomBand = st.pos[0] === 'b' ? (lines[0] || 0) : 0;
+    const x = st.pos[1] === 'r' ? W - bw - m : m;
+    const y = st.pos[0] === 'b' ? H - bh - m - bottomBand : m;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = fs * 0.25; ctx.shadowOffsetY = fs * 0.06;
+    ctx.fillStyle = it.sold ? '#111' : st.color;
+    roundRect(ctx, x, y, bw, bh, bh * 0.28); ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = Math.max(2, fs * 0.06); ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    roundRect(ctx, x, y, bw, bh, bh * 0.28); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.fillText(priceTxt, x + padX, y + bh / 2 + fs * 0.04);
+  }
+}
+
+// ---------- interfaz ----------
+function renderAll() {
+  const box = $('#items'); box.innerHTML = '';
+  $('#projects').style.display = state.photos.length ? 'none' : '';
+  $('#btnProjects').style.display = state.photos.length ? '' : 'none';
+  state.items.forEach((it, idx) => box.appendChild(itemCard(it, idx)));
+}
+
+function itemCard(it, idx) {
+  const el = document.createElement('div');
+  el.className = 'item' + (it.sold ? ' sold' : '');
+  const photos = photosOf(it);
+  const active = (photos.length > 1 && state.activePhoto[it.id] === COLLAGE.id) ? COLLAGE
+    : photos.find(p => p.id === state.activePhoto[it.id]) || photos[0];
+  el.innerHTML = `
+    <div class="preview"><canvas></canvas></div>
+    <div class="body">
+      <div class="row"><span class="badge-num">#${idx + 1}</span>
+        <input class="name" placeholder="Nombre del artículo" value="">
+        <input class="price" placeholder="Precio" inputmode="decimal" value="">
+      </div>
+      ${it.suggested ? `<span class="sugg" title="Usar precio sugerido">Sugerido por IA: ${fmtPrice(it.suggested)} (usar)</span>` : ''}
+      <textarea class="desc" rows="2" placeholder="Descripción (estado, talla, marca…)"></textarea>
+      <div class="thumbs"></div>
+      <div class="actions">
+        <button data-a="copyimg">📋 Copiar foto</button>
+        <button data-a="copytext">💬 Copiar texto</button>
+        <button data-a="download">⬇️ Descargar</button>
+        <button data-a="share" ${navigator.canShare ? '' : 'hidden'}>📤 Compartir</button>
+        <label class="row" style="gap:4px;font-size:13px"><input type="checkbox" data-a="sold" ${it.sold ? 'checked' : ''}> Vendido</label>
+      </div>
+    </div>`;
+  const canvas = el.querySelector('canvas');
+  const redraw = () => active && drawPhoto(canvas, active, it, 700);
+  redraw();
+
+  // navegación ‹ › por las fotos del artículo (incluye el collage)
+  const views = photos.length > 1 ? [COLLAGE, ...photos] : photos;
+  if (views.length > 1) {
+    const pos = views.indexOf(active);
+    const go = d => { state.activePhoto[it.id] = views[(pos + d + views.length) % views.length].id; renderAll(); };
+    const pv = el.querySelector('.preview');
+    pv.insertAdjacentHTML('beforeend', `<button class="nav prev" title="Anterior">‹</button><button class="nav next" title="Siguiente">›</button>
+      <span class="counter">${active === COLLAGE ? 'Collage' : pos}/${photos.length}</span>`);
+    pv.querySelector('.prev').onclick = () => go(-1);
+    pv.querySelector('.next').onclick = () => go(1);
+  }
+
+  const name = el.querySelector('.name'), price = el.querySelector('.price'), desc = el.querySelector('.desc');
+  name.value = it.name; desc.value = it.desc; price.value = it.price === '' ? '' : fmtPrice(it.price);
+  name.oninput = () => { it.name = name.value; redraw(); persistSoon(); };
+  desc.oninput = () => { it.desc = desc.value; persistSoon(); };
+  price.oninput = () => { it.price = parsePrice(price.value); redraw(); persistSoon(); };
+  price.onblur = () => { price.value = it.price === '' ? '' : fmtPrice(it.price); };
+  const sugg = el.querySelector('.sugg');
+  if (sugg) sugg.onclick = () => { it.price = it.suggested; price.value = fmtPrice(it.price); redraw(); persistSoon(); };
+
+  const thumbs = el.querySelector('.thumbs');
+  if (photos.length > 1) {
+    const t = document.createElement('div'); t.className = 'thumb';
+    const c = document.createElement('canvas'); c.className = 'collage-thumb' + (active === COLLAGE ? ' active' : '');
+    c.title = 'Collage con todas las fotos';
+    drawCollage(c, it, 200);
+    c.onclick = () => { state.activePhoto[it.id] = COLLAGE.id; renderAll(); };
+    const lbl = document.createElement('span'); lbl.className = 'hint'; lbl.textContent = '🧩 Collage';
+    t.append(c, lbl); thumbs.appendChild(t);
+  }
+  for (const p of photos) {
+    const t = document.createElement('div'); t.className = 'thumb';
+    const img = document.createElement('img'); img.src = p.url; img.loading = 'lazy'; img.title = p.name;
+    if (p === active) img.classList.add('active');
+    img.onclick = () => { state.activePhoto[it.id] = p.id; renderAll(); };
+    const sel = document.createElement('select');
+    sel.innerHTML = state.items.map((o, i) => `<option value="${o.id}" ${o.id === it.id ? 'selected' : ''}>${escapeHtml(itemLabel(o, i))}</option>`).join('') + '<option value="new">➕ Artículo nuevo</option>';
+    sel.title = 'Mover esta foto a otro artículo';
+    sel.onchange = () => { p.itemId = sel.value === 'new' ? newItem().id : +sel.value; cleanupItems(); renderAll(); persistSoon(); };
+    t.append(img, sel); thumbs.appendChild(t);
+  }
+
+  el.querySelector('[data-a=sold]').onchange = e => { it.sold = e.target.checked; renderAll(); persistSoon(); };
+  el.querySelector('[data-a=copytext]').onclick = async () => { await navigator.clipboard.writeText(caption(it)); toast('Texto copiado'); };
+  el.querySelector('[data-a=copyimg]').onclick = async () => {
+    try {
+      const blob = await renderBlob(active, it, 'image/png');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast('Foto copiada: pégala en WhatsApp Web');
+    } catch (err) { toast('No se pudo copiar la imagen: ' + err.message); }
+  };
+  el.querySelector('[data-a=download]').onclick = async () => {
+    for await (const [name, blob] of itemFiles(it)) downloadBlob(blob, name);
+  };
+  el.querySelector('[data-a=share]').onclick = async () => {
+    const files = [];
+    for await (const [name, blob] of itemFiles(it)) files.push(new File([blob], name, { type: 'image/jpeg' }));
+    try { await navigator.share({ files, text: caption(it) }); } catch (err) { if (err.name !== 'AbortError') toast('No se pudo compartir: ' + err.message); }
+  };
+  return el;
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function caption(it) {
+  return [`🛍️ *${it.name || 'Artículo'}*`, it.desc, it.sold ? '❌ VENDIDO' : (it.price !== '' ? `💲 ${fmtPrice(it.price)}` : '')].filter(Boolean).join('\n');
+}
+function slug(s) { return (s || 'articulo').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 50) || 'articulo'; }
+function outName(it, i, n) {
+  const idx = state.items.indexOf(it) + 1;
+  const pr = it.price !== '' ? '_' + fmtPrice(it.price).replace(/[^\d.,]/g, '') : '';
+  const suffix = i === 'collage' ? '_collage' : n > 1 ? '_' + (i + 1) : '';
+  return `${String(idx).padStart(2, '0')}_${slug(it.name)}${pr}${suffix}.jpg`;
+}
+// Archivos a exportar de un artículo, según Ajustes → "Al exportar"
+async function* itemFiles(it) {
+  const ph = photosOf(it), mode = $('#sExport').value;
+  const collage = ph.length > 1 && mode !== 'photos';
+  if (collage) yield [outName(it, 'collage', ph.length), await renderBlob(COLLAGE, it)];
+  if (mode === 'collage' && collage) return;
+  for (const [i, p] of ph.entries()) yield [outName(it, i, ph.length), await renderBlob(p, it, 'image/jpeg', i === 0)];
+}
+async function renderBlob(p, it, type = 'image/jpeg', isFirst = true) {
+  const c = document.createElement('canvas');
+  await drawPhoto(c, p, it, 2048, S().priceAll || isFirst);
+  return new Promise(r => c.toBlob(r, type, 0.9));
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ---------- exportación ----------
+const exportable = () => state.items.filter(it => !it.sold);
+function catalogText() {
+  return exportable().map((it, i) => `${i + 1}. ${it.name || 'Artículo'}${it.price !== '' ? ' — ' + fmtPrice(it.price) : ''}${it.desc ? '\n   ' + it.desc : ''}`).join('\n');
+}
+async function* renderedFiles() {
+  const items = exportable(); let n = 0;
+  for (const it of items) {
+    for await (const f of itemFiles(it)) { status(`Generando imagen ${++n} (artículo ${items.indexOf(it) + 1}/${items.length})…`); yield f; }
+  }
+}
+$('#btnZip').onclick = async () => {
+  const zip = new JSZip();
+  for await (const [name, blob] of renderedFiles()) zip.file(name, blob);
+  zip.file('lista.txt', catalogText());
+  status('Comprimiendo…');
+  downloadBlob(await zip.generateAsync({ type: 'blob' }), `${slug(state.folder)}-con-precio.zip`);
+  status('ZIP listo'); toast('ZIP descargado');
+};
+// Una imagen por artículo (no vendido): el collage si tiene 2+ fotos, o su única foto.
+$('#btnCollages').onclick = async () => {
+  const btn = $('#btnCollages'); btn.disabled = true;
+  try {
+    const items = exportable(), zip = new JSZip(); let nCollage = 0;
+    for (const [i, it] of items.entries()) {
+      status(`Generando collage ${i + 1}/${items.length}…`);
+      const ph = photosOf(it);
+      if (ph.length > 1) { zip.file(outName(it, 'collage', ph.length), await renderBlob(COLLAGE, it)); nCollage++; }
+      else zip.file(outName(it, 0, 1), await renderBlob(ph[0], it));
+    }
+    zip.file('lista.txt', catalogText());
+    status('Comprimiendo…');
+    downloadBlob(await zip.generateAsync({ type: 'blob' }), `${slug(state.folder)}-collages.zip`);
+    status(`${items.length} imágenes (${nCollage} collages)`); toast('Collages descargados');
+  } finally { btn.disabled = false; }
+};
+$('#btnSaveDir').onclick = async () => {
+  // Por defecto escribe en la carpeta del proyecto (pide permiso de escritura); si no, deja elegir otra.
+  let dir = null;
+  if (state.handle) {
+    try { if ((await state.handle.requestPermission({ mode: 'readwrite' })) === 'granted') dir = state.handle; } catch {}
+  }
+  if (!dir) { try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'fotos-venta' }); } catch { return; } }
+  const out = await dir.getDirectoryHandle('con-precio', { create: true });
+  const write = async (name, data) => { const fh = await out.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); };
+  let n = 0;
+  for await (const [name, blob] of renderedFiles()) { await write(name, blob); n++; }
+  await write('lista.txt', catalogText());
+  status(`${n} fotos guardadas en ${dir.name}/con-precio`); toast('Guardado en la subcarpeta con-precio');
+};
+$('#btnCopyList').onclick = async () => { await navigator.clipboard.writeText(catalogText()); toast('Lista copiada'); };
+
+// ---------- identificación automática ----------
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          photos: { type: 'array', items: { type: 'integer' }, description: 'Números de foto que muestran este mismo artículo' },
+          name: { type: 'string', description: 'Nombre corto para la venta, en español' },
+          description: { type: 'string', description: 'Una o dos frases: qué es, marca si se ve, estado aparente' },
+          suggested_price: { type: 'integer', description: 'Precio sugerido de segunda mano, en la moneda indicada, sin decimales' },
+        },
+        required: ['photos', 'name', 'description', 'suggested_price'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['items'],
+  additionalProperties: false,
+};
+function buildPrompt(n) {
+  const { currency } = S();
+  return `Eres un asistente que prepara publicaciones para vender artículos usados en grupos de WhatsApp.
+Recibes ${n} fotos numeradas de 0 a ${n - 1}. Varias fotos pueden mostrar el MISMO artículo desde distintos ángulos (por ejemplo, frente, costado e interior de una mochila): agrúpalas en un solo artículo. Cada foto debe aparecer en exactamente un artículo.
+Para cada artículo da: nombre corto y atractivo en español (máx. 6 palabras), descripción breve y honesta (qué es, marca si es visible, estado aparente) y un precio sugerido realista de segunda mano en ${currency}, como número entero.
+Responde solo con el JSON pedido.`;
+}
+
+async function shrink(p, maxSide = 1024) {
+  const bmp = await bitmap(p);
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.8);
+  return url.slice(url.indexOf(',') + 1);
+}
+
+async function callAnthropic(prompt, images, st) {
+  const { default: Anthropic } = await import('https://esm.sh/@anthropic-ai/sdk@1.10.0');
+  const client = new Anthropic({ apiKey: st.key, dangerouslyAllowBrowser: true });
+  const model = st.model || 'claude-opus-5-5';
+  const content = [];
+  images.forEach((data, i) => {
+    content.push({ type: 'text', text: `Foto ${i}:` });
+    content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
+  });
+  content.push({ type: 'text', text: prompt });
+  const withFallback = ['claude-opus-5-5', 'claude-sonnet-5-5'].includes(model);
+  const stream = client.beta.messages.stream({
+    model, max_tokens: 32000,
+    ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+    messages: [{ role: 'user', content }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === 'refusal') throw new Error('El modelo rechazó la solicitud' + (msg.stop_details?.explanation ? ': ' + msg.stop_details.explanation : ''));
+  if (msg.stop_reason === 'max_tokens') throw new Error('La respuesta quedó truncada (demasiadas fotos)');
+  const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  return JSON.parse(text);
+}
+
+async function callOpenAI(prompt, images, st) {
+  const content = [{ type: 'text', text: prompt }];
+  images.forEach((data, i) => {
+    content.push({ type: 'text', text: `Foto ${i}:` });
+    content.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + data } });
+  });
+  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + st.key },
+    body: JSON.stringify({
+      model: st.model || 'gpt-5-mini',
+      messages: [{ role: 'user', content }],
+      response_format: { type: 'json_schema', json_schema: { name: 'catalogo', strict: true, schema: SCHEMA } },
+    }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
+  const choice = j.choices?.[0];
+  if (choice?.message?.refusal) throw new Error('El modelo rechazó la solicitud: ' + choice.message.refusal);
+  return JSON.parse(choice.message.content);
+}
+
+async function callLocal(prompt, images, st) {
+  const r = await fetch('/api/identify', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: st.provider, model: st.model || undefined, prompt, schema: SCHEMA, images: images.map(data => ({ data })) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+$('#btnIdentify').onclick = async () => {
+  const st = S();
+  if ((st.provider === 'anthropic' || st.provider === 'openai') && !st.key) { $('details.settings').open = true; $('#sKey').focus(); toast('Ingresa una API key en Ajustes'); return; }
+  if ((st.provider === 'claude-cli' || st.provider === 'codex-cli') && location.protocol === 'file:') { toast('Para usar claude/codex abre la app con: node server.mjs', 5000); return; }
+  if (state.items.some(it => it.name || it.price !== '') && !confirm('Esto reagrupará las fotos y reemplazará nombres y descripciones. Los precios ya escritos se mantienen cuando el artículo conserva su primera foto. ¿Continuar?')) return;
+
+  const btn = $('#btnIdentify'); btn.disabled = true;
+  const CHUNK = 40;
+  try {
+    const oldByFirstPhoto = new Map(state.items.map(it => [photosOf(it)[0]?.id, it]));
+    const newItems = []; const assign = new Map();
+    for (let start = 0; start < state.photos.length; start += CHUNK) {
+      const chunk = state.photos.slice(start, start + CHUNK);
+      status(`Preparando fotos ${start + 1}–${start + chunk.length}…`);
+      const images = [];
+      for (const p of chunk) images.push(await shrink(p));
+      status(`Identificando ${start + 1}–${start + chunk.length} de ${state.photos.length} (puede tardar un par de minutos)…`);
+      const prompt = buildPrompt(chunk.length);
+      const res = st.provider === 'anthropic' ? await callAnthropic(prompt, images, st)
+        : st.provider === 'openai' ? await callOpenAI(prompt, images, st)
+        : await callLocal(prompt, images, st);
+      for (const r of res.items || []) {
+        const idxs = [...new Set(r.photos)].filter(i => Number.isInteger(i) && i >= 0 && i < chunk.length && !assign.has(chunk[i].id));
+        if (!idxs.length) continue;
+        const it = { name: r.name || '', desc: r.description || '', suggested: r.suggested_price || null, price: '', sold: false };
+        const prev = oldByFirstPhoto.get(chunk[Math.min(...idxs)].id);
+        if (prev && prev.price !== '') it.price = prev.price;
+        if (prev) it.sold = prev.sold;
+        if (st.useSuggested && it.price === '' && it.suggested) it.price = it.suggested;
+        newItems.push([it, idxs.map(i => chunk[i])]);
+        idxs.forEach(i => assign.set(chunk[i].id, true));
+      }
+    }
+    state.items = []; nextItemId = 1;
+    for (const [fields, photos] of newItems) { const it = newItem(fields); photos.forEach(p => p.itemId = it.id); }
+    for (const p of state.photos) if (!assign.has(p.id)) p.itemId = newItem().id; // fotos que el modelo no asignó
+    cleanupItems(); renderAll(); persist();
+    status(`${state.items.length} artículos identificados en ${state.photos.length} fotos`);
+    toast('Listo: revisa nombres y pon los precios');
+  } catch (err) {
+    console.error(err); status(''); toast('Error al identificar: ' + err.message, 7000);
+  } finally { btn.disabled = false; }
+};
+
+// ---------- proveedores ----------
+async function detectProviders() {
+  let local = null;
+  if (location.protocol.startsWith('http')) {
+    try { local = await (await fetch('/api/providers')).json(); } catch {}
+  }
+  for (const [val, key] of [['claude-cli', 'claude'], ['codex-cli', 'codex']]) {
+    const opt = $(`#sProvider option[value="${val}"]`);
+    opt.disabled = !local?.[key];
+    if (!local) opt.textContent = opt.textContent.replace(/( —.*)?$/, ' — requiere node server.mjs');
+    else if (!local[key]) opt.textContent = opt.textContent.replace(/( —.*)?$/, ' — no instalado');
+  }
+  const sel = $('#sProvider');
+  if (sel.selectedOptions[0]?.disabled) sel.value = [...sel.options].find(o => !o.disabled).value;
+  updateProviderHint();
+}
+function updateProviderHint() {
+  const p = $('#sProvider').value;
+  $('#providerHint').textContent = {
+    'claude-cli': 'Usa tu sesión de Claude Code (sin API key).',
+    'codex-cli': 'Usa tu sesión de Codex (sin API key).',
+    anthropic: 'Modelo por defecto: claude-opus-5-5.',
+    openai: 'Modelo por defecto: gpt-5-mini.',
+  }[p];
+}
+$('#sKey').addEventListener('input', () => {
+  const k = $('#sKey').value.trim();
+  if (k.startsWith('sk-ant-')) $('#sProvider').value = 'anthropic';
+  else if (k.startsWith('sk-')) $('#sProvider').value = 'openai';
+  updateProviderHint();
+});
+
+// ---------- arranque ----------
+loadSettings();
+for (const id of settingsFields) $('#' + id).addEventListener(id === 'sKey' || id === 'sFooter' || id === 'sModel' ? 'input' : 'change', () => {
+  saveSettings(); updateProviderHint();
+  if (!['sProvider','sKey','sModel','sUseSuggested'].includes(id)) renderAll();
+});
+$('#sProvider').addEventListener('change', updateProviderHint);
+detectProviders();
+renderAll(); renderProjects();
+</script>
+</body>
+</html>
