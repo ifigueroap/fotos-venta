@@ -6,7 +6,7 @@ elegir carpeta → identificar/agrupar artículos → poner precios → exportar
 ## Ejecutar
 
 ```bash
-node ~/Projects/fotos-venta/server.mjs      # → http://localhost:5178
+node server.mjs                             # → http://localhost:5178
 ```
 
 Sin dependencias (Node ≥ 18). El servidor solo escucha en 127.0.0.1.
