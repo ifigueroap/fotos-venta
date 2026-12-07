@@ -27,6 +27,8 @@ La key queda guardada en el localStorage de tu navegador.
 ## Uso
 
 - Cada tarjeta es un artículo. El selector bajo cada miniatura mueve esa foto a otro artículo o a uno nuevo.
+- **Mover el precio**: arrastra la etiqueta en la vista previa. La posición se guarda por foto (y para el collage)
+  y se usa al exportar. "↺ Posición" vuelve a la posición por defecto de Ajustes.
 - El precio se escribe en el campo "Precio". Si hay un precio sugerido por la IA, haz clic en "Sugerido…" para usarlo.
 - Exportar: **ZIP**, **Guardar en carpeta** (Chrome/Edge; crea la subcarpeta `con-precio/`), o por artículo:
   *Copiar foto* (para pegar en WhatsApp Web), *Copiar texto*, *Descargar*, *Compartir*.

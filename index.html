@@ -58,6 +58,9 @@
     background: rgba(0,0,0,.45); color: #fff; font-size: 30px; line-height: 1; padding: 0; opacity: .75; }
   .nav:hover { opacity: 1; background: rgba(0,0,0,.65); }
   .nav.prev { left: 8px; } .nav.next { right: 8px; }
+  .item .preview canvas { touch-action: none; }
+  .reset-pos { position: absolute; top: 8px; left: 8px; font-size: 12px; padding: 3px 8px; border: 0;
+    background: rgba(0,0,0,.55); color: #fff; border-radius: 10px; }
   .counter { position: absolute; bottom: 8px; right: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px;
     padding: 2px 8px; border-radius: 10px; pointer-events: none; }
   .thumb { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -223,7 +226,7 @@ const projects = () => store.get(PROJECTS_KEY) || {};
 function persist() {
   if (!state.folder) return;
   store.set(folderKey(), {
-    items: state.items.map(({ id, name, desc, price, sold, suggested }) => ({ id, name, desc, price, sold, suggested })),
+    items: state.items.map(({ id, name, desc, price, sold, suggested, badge }) => ({ id, name, desc, price, sold, suggested, badge })),
     assign: Object.fromEntries(state.photos.map(p => [p.id, p.itemId])),
   });
   const all = projects();
@@ -433,7 +436,7 @@ async function drawPhoto(canvas, p, it, maxSide, showPrice = true) {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bmp, 0, 0, W, H);
-  drawOverlay(ctx, W, H, it, showPrice);
+  canvas._badge = drawOverlay(ctx, W, H, it, showPrice, p.id);
   return canvas;
 }
 
@@ -479,11 +482,14 @@ async function drawCollage(canvas, it, maxSide) {
     const sw = cw / s, sh = ch / s;
     ctx.drawImage(b, (b.width - sw) / 2, (b.height - sh) / 2, sw, sh, x, y, cw, ch);
   });
-  drawOverlay(ctx, W, H, it, true);
+  canvas._badge = drawOverlay(ctx, W, H, it, true, COLLAGE.id);
   return canvas;
 }
 
-function drawOverlay(ctx, W, H, it, showPrice) {
+// Devuelve el rectángulo de la etiqueta de precio (para poder arrastrarla) o null.
+// it.badge[viewKey] = {x, y}: posición personalizada, en fracciones (0–1) del espacio libre (W-ancho, H-alto),
+// así se mantiene igual en la vista previa y en la exportación a tamaño completo.
+function drawOverlay(ctx, W, H, it, showPrice, viewKey) {
   const st = S();
   const u = Math.min(W, H);
   const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -521,8 +527,9 @@ function drawOverlay(ctx, W, H, it, showPrice) {
     const tw = ctx.measureText(priceTxt).width;
     const bw = tw + padX * 2, bh = fs + padY * 2;
     const bottomBand = st.pos[0] === 'b' ? (lines[0] || 0) : 0;
-    const x = st.pos[1] === 'r' ? W - bw - m : m;
-    const y = st.pos[0] === 'b' ? H - bh - m - bottomBand : m;
+    const custom = it.badge?.[viewKey];
+    const x = custom ? custom.x * (W - bw) : st.pos[1] === 'r' ? W - bw - m : m;
+    const y = custom ? custom.y * (H - bh) : st.pos[0] === 'b' ? H - bh - m - bottomBand : m;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = fs * 0.25; ctx.shadowOffsetY = fs * 0.06;
     ctx.fillStyle = it.sold ? '#111' : st.color;
@@ -532,7 +539,9 @@ function drawOverlay(ctx, W, H, it, showPrice) {
     roundRect(ctx, x, y, bw, bh, bh * 0.28); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     ctx.fillText(priceTxt, x + padX, y + bh / 2 + fs * 0.04);
+    return { x, y, w: bw, h: bh, W, H, custom: !!custom };
   }
+  return null;
 }
 
 // ---------- interfaz ----------
@@ -568,7 +577,42 @@ function itemCard(it, idx) {
       </div>
     </div>`;
   const canvas = el.querySelector('canvas');
-  const redraw = () => active && drawPhoto(canvas, active, it, 700);
+  const showPriceHere = active === COLLAGE || S().priceAll || active === photos[0];
+  const redraw = () => active && drawPhoto(canvas, active, it, 700, showPriceHere).then(() => {
+    resetBtn.hidden = !canvas._badge?.custom;
+  });
+
+  // arrastrar la etiqueta de precio (posición guardada por foto / collage)
+  const pv = el.querySelector('.preview');
+  pv.insertAdjacentHTML('beforeend', '<button class="reset-pos" title="Volver a la posición por defecto (Ajustes)" hidden>↺ Posición</button>');
+  const resetBtn = pv.querySelector('.reset-pos');
+  resetBtn.onclick = () => { if (it.badge) delete it.badge[active.id]; redraw(); persistSoon(); };
+  const toCanvas = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; };
+  const hit = pt => { const b = canvas._badge; return b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h; };
+  let drag = null, frame = 0;
+  canvas.addEventListener('pointerdown', e => {
+    const pt = toCanvas(e); if (!hit(pt)) return;
+    const b = canvas._badge;
+    drag = { dx: pt.x - b.x, dy: pt.y - b.y };
+    canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    const pt = toCanvas(e);
+    if (!drag) { canvas.style.cursor = hit(pt) ? 'grab' : ''; return; }
+    const b = canvas._badge, fw = b.W - b.w, fh = b.H - b.h;
+    const clamp = v => Math.min(1, Math.max(0, v));
+    (it.badge ||= {})[active.id] = { x: fw > 0 ? clamp((pt.x - drag.dx) / fw) : 0, y: fh > 0 ? clamp((pt.y - drag.dy) / fh) : 0 };
+    cancelAnimationFrame(frame); frame = requestAnimationFrame(redraw);
+  });
+  const endDrag = () => {
+    if (!drag) return; drag = null; canvas.style.cursor = '';
+    persistSoon();
+    if (active === COLLAGE || photos.length > 1) {   // refresca la miniatura del collage
+      const ct = el.querySelector('canvas.collage-thumb'); if (ct) drawCollage(ct, it, 200);
+    }
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
   redraw();
 
   // navegación ‹ › por las fotos del artículo (incluye el collage)
@@ -576,7 +620,6 @@ function itemCard(it, idx) {
   if (views.length > 1) {
     const pos = views.indexOf(active);
     const go = d => { state.activePhoto[it.id] = views[(pos + d + views.length) % views.length].id; renderAll(); };
-    const pv = el.querySelector('.preview');
     pv.insertAdjacentHTML('beforeend', `<button class="nav prev" title="Anterior">‹</button><button class="nav next" title="Siguiente">›</button>
       <span class="counter">${active === COLLAGE ? 'Collage' : pos}/${photos.length}</span>`);
     pv.querySelector('.prev').onclick = () => go(-1);
@@ -838,6 +881,7 @@ $('#btnIdentify').onclick = async () => {
         const prev = oldByFirstPhoto.get(chunk[Math.min(...idxs)].id);
         if (prev && prev.price !== '') it.price = prev.price;
         if (prev) it.sold = prev.sold;
+        if (prev?.badge) it.badge = prev.badge; // posiciones por foto: siguen valiendo para las mismas fotos
         if (st.useSuggested && it.price === '' && it.suggested) it.price = it.suggested;
         newItems.push([it, idxs.map(i => chunk[i])]);
         idxs.forEach(i => assign.set(chunk[i].id, true));

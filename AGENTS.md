@@ -38,6 +38,9 @@ Opening `index.html` via `file://` also works, but the local CLI providers are t
 - **Rendering**: `drawPhoto` (single photo) and `drawCollage` both finish with `drawOverlay`, which draws the price badge
   plus the name/footer band. `collageLayout` picks the rows/columns grid that minimises crop. `COLLAGE` is a sentinel
   "photo" used for previews and exports.
+- **Draggable price badge**: `it.badge[photoId | '__collage__'] = {x, y}`. The values are fractions (0–1) of the free
+  space `(W - badgeW, H - badgeH)`, so the preview (700 px) and the export (2048 px) match. `drawOverlay` returns the
+  badge rect, and the drawing functions store it in `canvas._badge` for hit-testing pointer events.
 - **Persistence** (per browser origin):
   - `localStorage['fv:settings']`: the settings, including the API key.
   - `localStorage['fv:projects']`: the project index `{folderName: meta}`, with a small thumbnail data URL.
