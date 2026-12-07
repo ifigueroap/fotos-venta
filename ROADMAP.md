@@ -8,7 +8,6 @@ Ideas and known limitations, roughly by priority. Nothing here is committed to.
   "Abrir carpeta". Selecting folders is not supported on iPhone and is unreliable on Android.
 - **Collage shape option**: let the user choose square 1:1, vertical 4:5, or 9:16 for WhatsApp Status, instead of the
   automatic choice.
-- **"Reservado" state**: a per-item status next to "Vendido", shown on the badge (e.g. "RESERVADO").
 - **Discounted price**: an optional previous price, shown crossed out next to the new one on the badge.
 
 ## Improvements

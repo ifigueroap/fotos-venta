@@ -45,6 +45,7 @@
   .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
   .item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
   .item.sold { opacity: .6; }
+  .item.reserved { border-color: #d97706; }
   .item .preview { background: #000; display: flex; justify-content: center; }
   .item .preview canvas { max-width: 100%; max-height: 420px; display: block; }
   .item .body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -61,6 +62,9 @@
   .item .preview canvas { touch-action: none; }
   .reset-pos { position: absolute; top: 8px; left: 8px; font-size: 12px; padding: 3px 8px; border: 0;
     background: rgba(0,0,0,.55); color: #fff; border-radius: 10px; }
+  .rot-btns { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+  .rot-btns button { font-size: 15px; line-height: 1; padding: 4px 8px; border: 0; background: rgba(0,0,0,.55); color: #fff; border-radius: 10px; }
+  .rot-btns button:hover { background: rgba(0,0,0,.75); }
   .counter { position: absolute; bottom: 8px; right: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px;
     padding: 2px 8px; border-radius: 10px; pointer-events: none; }
   .thumb { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -226,8 +230,9 @@ const projects = () => store.get(PROJECTS_KEY) || {};
 function persist() {
   if (!state.folder) return;
   store.set(folderKey(), {
-    items: state.items.map(({ id, name, desc, price, sold, suggested, badge }) => ({ id, name, desc, price, sold, suggested, badge })),
+    items: state.items.map(({ id, name, desc, price, sold, reserved, suggested, badge }) => ({ id, name, desc, price, sold, reserved, suggested, badge })),
     assign: Object.fromEntries(state.photos.map(p => [p.id, p.itemId])),
+    rot: Object.fromEntries(state.photos.filter(p => p.rot).map(p => [p.id, p.rot])),
   });
   const all = projects();
   all[state.folder] = {
@@ -379,14 +384,17 @@ async function loadFiles(allFiles, folderName, handle) {
   if (handle) idb.set(folderName, handle);
   files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   state.thumb = await makeThumb(files[0]);
-  state.photos = files.map(f => ({ id: f.name + '|' + f.size, file: f, url: URL.createObjectURL(f), name: f.name, itemId: null, bmp: null }));
+  state.photos = files.map(f => ({ id: f.name + '|' + f.size, file: f, url: URL.createObjectURL(f), name: f.name, itemId: null, rot: 0, bmp: null }));
   const saved = store.get(folderKey());
   state.items = []; nextItemId = 1; state.activePhoto = {};
   if (saved) {
     state.items = saved.items.map(it => ({ ...it }));
     nextItemId = Math.max(0, ...state.items.map(i => i.id)) + 1;
     const ids = new Set(state.items.map(i => i.id));
-    for (const p of state.photos) p.itemId = ids.has(saved.assign[p.id]) ? saved.assign[p.id] : null;
+    for (const p of state.photos) {
+      p.itemId = ids.has(saved.assign[p.id]) ? saved.assign[p.id] : null;
+      p.rot = saved.rot?.[p.id] || 0;
+    }
   }
   for (const p of state.photos) if (p.itemId == null) p.itemId = newItem().id;
   cleanupItems();
@@ -398,7 +406,7 @@ async function loadFiles(allFiles, folderName, handle) {
 }
 
 function newItem(fields = {}) {
-  const it = { id: nextItemId++, name: '', desc: '', price: '', sold: false, suggested: null, ...fields };
+  const it = { id: nextItemId++, name: '', desc: '', price: '', sold: false, reserved: false, suggested: null, ...fields };
   state.items.push(it); return it;
 }
 function cleanupItems() {
@@ -410,8 +418,21 @@ function cleanupItems() {
 const photosOf = it => state.photos.filter(p => p.itemId === it.id);
 const itemLabel = (it, i) => `#${i + 1}${it.name ? ' ' + it.name.slice(0, 18) : ''}`;
 
+// Devuelve la foto ya girada según p.rot (0/90/180/270, sentido horario). Todo el dibujo y la IA pasan por aquí.
 async function bitmap(p) {
-  if (!p.bmp) p.bmp = await createImageBitmap(p.file, { imageOrientation: 'from-image' });
+  const rot = p.rot || 0;
+  if (p.bmp && p.bmpRot === rot) return p.bmp;
+  p.raw ||= await createImageBitmap(p.file, { imageOrientation: 'from-image' });
+  if (p.bmp && p.bmp !== p.raw) p.bmp.close();
+  if (!rot) p.bmp = p.raw;
+  else {
+    const r = p.raw, swap = rot % 180 !== 0, c = document.createElement('canvas');
+    c.width = swap ? r.height : r.width; c.height = swap ? r.width : r.height;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2); ctx.rotate(rot * Math.PI / 180); ctx.drawImage(r, -r.width / 2, -r.height / 2);
+    p.bmp = await createImageBitmap(c);
+  }
+  p.bmpRot = rot;
   return p.bmp;
 }
 
@@ -520,7 +541,7 @@ function drawOverlay(ctx, W, H, it, showPrice, viewKey) {
   }
 
   // etiqueta de precio
-  const priceTxt = it.sold ? 'VENDIDO' : fmtPrice(it.price);
+  const priceTxt = it.sold ? 'VENDIDO' : it.reserved ? 'RESERVADO' : fmtPrice(it.price);
   if (showPrice && priceTxt) {
     const fs = u * st.size, padX = fs * 0.45, padY = fs * 0.28, m = u * 0.035;
     ctx.font = `800 ${fs}px ${font}`;
@@ -532,7 +553,7 @@ function drawOverlay(ctx, W, H, it, showPrice, viewKey) {
     const y = custom ? custom.y * (H - bh) : st.pos[0] === 'b' ? H - bh - m - bottomBand : m;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = fs * 0.25; ctx.shadowOffsetY = fs * 0.06;
-    ctx.fillStyle = it.sold ? '#111' : st.color;
+    ctx.fillStyle = it.sold ? '#111' : it.reserved ? '#d97706' : st.color;
     roundRect(ctx, x, y, bw, bh, bh * 0.28); ctx.fill();
     ctx.restore();
     ctx.lineWidth = Math.max(2, fs * 0.06); ctx.strokeStyle = 'rgba(255,255,255,.9)';
@@ -554,7 +575,7 @@ function renderAll() {
 
 function itemCard(it, idx) {
   const el = document.createElement('div');
-  el.className = 'item' + (it.sold ? ' sold' : '');
+  el.className = 'item' + (it.sold ? ' sold' : it.reserved ? ' reserved' : '');
   const photos = photosOf(it);
   const active = (photos.length > 1 && state.activePhoto[it.id] === COLLAGE.id) ? COLLAGE
     : photos.find(p => p.id === state.activePhoto[it.id]) || photos[0];
@@ -573,6 +594,7 @@ function itemCard(it, idx) {
         <button data-a="copytext">💬 Copiar texto</button>
         <button data-a="download">⬇️ Descargar</button>
         <button data-a="share" ${navigator.canShare ? '' : 'hidden'}>📤 Compartir</button>
+        <label class="row" style="gap:4px;font-size:13px"><input type="checkbox" data-a="reserved" ${it.reserved ? 'checked' : ''}> Reservado</label>
         <label class="row" style="gap:4px;font-size:13px"><input type="checkbox" data-a="sold" ${it.sold ? 'checked' : ''}> Vendido</label>
       </div>
     </div>`;
@@ -615,6 +637,15 @@ function itemCard(it, idx) {
   canvas.addEventListener('pointercancel', endDrag);
   redraw();
 
+  // girar la foto mostrada (no el collage); se guarda por foto
+  if (active && active !== COLLAGE) {
+    pv.insertAdjacentHTML('beforeend', '<div class="rot-btns"><button data-r="270" title="Girar a la izquierda">⟲</button><button data-r="90" title="Girar a la derecha">⟳</button></div>');
+    pv.querySelectorAll('.rot-btns button').forEach(b => b.onclick = () => {
+      active.rot = ((active.rot || 0) + +b.dataset.r) % 360;
+      renderAll(); persistSoon();
+    });
+  }
+
   // navegación ‹ › por las fotos del artículo (incluye el collage)
   const views = photos.length > 1 ? [COLLAGE, ...photos] : photos;
   if (views.length > 1) {
@@ -648,6 +679,7 @@ function itemCard(it, idx) {
   for (const p of photos) {
     const t = document.createElement('div'); t.className = 'thumb';
     const img = document.createElement('img'); img.src = p.url; img.loading = 'lazy'; img.title = p.name;
+    if (p.rot) img.style.transform = `rotate(${p.rot}deg)`;
     if (p === active) img.classList.add('active');
     img.onclick = () => { state.activePhoto[it.id] = p.id; renderAll(); };
     const sel = document.createElement('select');
@@ -657,7 +689,8 @@ function itemCard(it, idx) {
     t.append(img, sel); thumbs.appendChild(t);
   }
 
-  el.querySelector('[data-a=sold]').onchange = e => { it.sold = e.target.checked; renderAll(); persistSoon(); };
+  el.querySelector('[data-a=sold]').onchange = e => { it.sold = e.target.checked; if (it.sold) it.reserved = false; renderAll(); persistSoon(); };
+  el.querySelector('[data-a=reserved]').onchange = e => { it.reserved = e.target.checked; if (it.reserved) it.sold = false; renderAll(); persistSoon(); };
   el.querySelector('[data-a=copytext]').onclick = async () => { await navigator.clipboard.writeText(caption(it)); toast('Texto copiado'); };
   el.querySelector('[data-a=copyimg]').onclick = async () => {
     try {
@@ -679,7 +712,7 @@ function itemCard(it, idx) {
 
 function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function caption(it) {
-  return [`🛍️ *${it.name || 'Artículo'}*`, it.desc, it.sold ? '❌ VENDIDO' : (it.price !== '' ? `💲 ${fmtPrice(it.price)}` : '')].filter(Boolean).join('\n');
+  return [`🛍️ *${it.name || 'Artículo'}*`, it.desc, it.sold ? '❌ VENDIDO' : it.reserved ? '⏳ RESERVADO' : (it.price !== '' ? `💲 ${fmtPrice(it.price)}` : '')].filter(Boolean).join('\n');
 }
 function slug(s) { return (s || 'articulo').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 50) || 'articulo'; }
 function outName(it, i, n) {
@@ -709,7 +742,7 @@ function downloadBlob(blob, name) {
 // ---------- exportación ----------
 const exportable = () => state.items.filter(it => !it.sold);
 function catalogText() {
-  return exportable().map((it, i) => `${i + 1}. ${it.name || 'Artículo'}${it.price !== '' ? ' — ' + fmtPrice(it.price) : ''}${it.desc ? '\n   ' + it.desc : ''}`).join('\n');
+  return exportable().map((it, i) => `${i + 1}. ${it.name || 'Artículo'}${it.price !== '' ? ' — ' + fmtPrice(it.price) : ''}${it.reserved ? ' (RESERVADO)' : ''}${it.desc ? '\n   ' + it.desc : ''}`).join('\n');
 }
 async function* renderedFiles() {
   const items = exportable(); let n = 0;
@@ -877,10 +910,10 @@ $('#btnIdentify').onclick = async () => {
       for (const r of res.items || []) {
         const idxs = [...new Set(r.photos)].filter(i => Number.isInteger(i) && i >= 0 && i < chunk.length && !assign.has(chunk[i].id));
         if (!idxs.length) continue;
-        const it = { name: r.name || '', desc: r.description || '', suggested: r.suggested_price || null, price: '', sold: false };
+        const it = { name: r.name || '', desc: r.description || '', suggested: r.suggested_price || null, price: '', sold: false, reserved: false };
         const prev = oldByFirstPhoto.get(chunk[Math.min(...idxs)].id);
         if (prev && prev.price !== '') it.price = prev.price;
-        if (prev) it.sold = prev.sold;
+        if (prev) { it.sold = prev.sold; it.reserved = !!prev.reserved; }
         if (prev?.badge) it.badge = prev.badge; // posiciones por foto: siguen valiendo para las mismas fotos
         if (st.useSuggested && it.price === '' && it.suggested) it.price = it.suggested;
         newItems.push([it, idxs.map(i => chunk[i])]);

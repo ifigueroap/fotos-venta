@@ -41,10 +41,12 @@ Opening `index.html` via `file://` also works, but the local CLI providers are t
 - **Draggable price badge**: `it.badge[photoId | '__collage__'] = {x, y}`. The values are fractions (0–1) of the free
   space `(W - badgeW, H - badgeH)`, so the preview (700 px) and the export (2048 px) match. `drawOverlay` returns the
   badge rect, and the drawing functions store it in `canvas._badge` for hit-testing pointer events.
+- **Rotation**: `p.rot` (degrees clockwise). `bitmap(p)` returns the already-rotated bitmap, so previews, collages,
+  exports and the AI images all see the rotation. List thumbnails (`<img>`) use a CSS transform.
 - **Persistence** (per browser origin):
   - `localStorage['fv:settings']`: the settings, including the API key.
   - `localStorage['fv:projects']`: the project index `{folderName: meta}`, with a small thumbnail data URL.
-  - `localStorage['fv:folder:<name>']`: items and photo→item assignment. **Text only; never store image data here.**
+  - `localStorage['fv:folder:<name>']`: items, photo→item assignment and per-photo rotation (`rot: {photoId: 90|180|270}`). **Text only; never store image data here.**
   - IndexedDB `fotos-venta/handles`: `FileSystemDirectoryHandle` per project (Chrome/Edge one-click reopen).
   - Photos are keyed by `filename|size`. Projects are keyed by folder name.
 
